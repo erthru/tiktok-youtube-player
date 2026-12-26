@@ -200,6 +200,6 @@ io.on('connection', (socket) => {
   });
 });
 
-server.listen(PORT, () => {
-  console.log(`[TikTok YT Player] Server running on http://localhost:${PORT}`);
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`[TikTok YT Player] Server running on http://0.0.0.0:${PORT}`);
 });
