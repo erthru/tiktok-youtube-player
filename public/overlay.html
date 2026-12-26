@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OBS Overlay — TikTok YouTube Player</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      color: #f8fafc;
+    }
+
+    .overlay-anchor {
+      position: fixed;
+      padding: 0;
+      margin: 0;
+      width: 410px;
+      max-width: 100vw;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+
+    .pos-top-left { top: 0; left: 0; }
+    .pos-top-right { top: 0; right: 0; }
+    .pos-bottom-left { bottom: 0; left: 0; }
+    .pos-bottom-right { bottom: 0; right: 0; }
+
+    /* Autoplay unlock button (only appears in normal browser tab if autoplay with sound is blocked) */
+    .unlock-btn {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 16px;
+      margin-bottom: 8px;
+      border-radius: 10px;
+      border: 1px solid rgba(254, 44, 85, 0.7);
+      background: rgba(254, 44, 85, 0.92);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .unlock-btn.show {
+      display: inline-flex;
+    }
+
+    /* Widget Card */
+    .player-card {
+      border-radius: 14px;
+      overflow: hidden;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    .player-card.hidden {
+      opacity: 0;
+      transform: translateY(12px);
+      pointer-events: none;
+    }
+
+    /* Themes */
+    .theme-dark .player-card {
+      background: rgba(13, 17, 26, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 12px 35px rgba(0, 0, 0, 0.55);
+    }
+
+    .theme-glass .player-card {
+      background: rgba(18, 25, 40, 0.65);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      box-shadow: 0 12px 35px rgba(0, 0, 0, 0.35);
+    }
+
+    .theme-neon .player-card {
+      background: rgba(10, 12, 20, 0.94);
+      border: 1.5px solid #fe2c55;
+      box-shadow: 0 0 18px rgba(254, 44, 85, 0.35), 0 0 32px rgba(37, 244, 238, 0.2);
+    }
+
+    .theme-minimal .player-card {
+      background: rgba(0, 0, 0, 0.72);
+      border: none;
+      border-left: 4px solid #25f4ee;
+      border-radius: 8px;
+    }
+
+    /* Video slot: NEVER reparent the iframe, only toggle visibility style */
+    .video-slot {
+      background: #000;
+    }
+
+    .video-slot.video-hidden {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      width: 200px;
+      height: 112px;
+      opacity: 0.001;
+      pointer-events: none;
+      z-index: -1;
+    }
+
+    .video-slot.video-visible {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      opacity: 1;
+      pointer-events: auto;
+      z-index: 1;
+    }
+
+    .video-slot iframe {
+      width: 100%;
+      height: 100%;
+      border: 0;
+    }
+
+    .np-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px 8px;
+    }
+
+    .cover-wrap {
+      position: relative;
+      width: 58px;
+      height: 58px;
+      border-radius: 10px;
+      overflow: hidden;
+      flex-shrink: 0;
+      background: #0b0e14;
+    }
+
+    .cover-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .eq-bars {
+      position: absolute;
+      bottom: 4px;
+      right: 4px;
+      display: flex;
+      align-items: flex-end;
+      gap: 2px;
+      background: rgba(0, 0, 0, 0.65);
+      padding: 3px 4px;
+      border-radius: 4px;
+      height: 16px;
+    }
+
+    .eq-bars span {
+      width: 3px;
+      background: #25f4ee;
+      border-radius: 2px;
+      animation: eq 0.8s ease-in-out infinite alternate;
+    }
+
+    .eq-bars span:nth-child(2) { animation-delay: 0.2s; background: #fe2c55; }
+    .eq-bars span:nth-child(3) { animation-delay: 0.4s; }
+
+    .eq-bars.paused span {
+      animation: none;
+      height: 3px !important;
+    }
+
+    @keyframes eq {
+      0% { height: 3px; }
+      100% { height: 10px; }
+    }
+
+    .track-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .track-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #25f4ee;
+      font-weight: 700;
+      margin-bottom: 2px;
+    }
+
+    .track-title {
+      font-size: 15px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .track-sub {
+      font-size: 12px;
+      color: #cbd5e1;
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Progress Bar inside Overlay */
+    .ov-progress-wrap {
+      padding: 0 14px 12px;
+    }
+
+    .ov-progress-track {
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+    }
+
+    .ov-progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #25f4ee, #fe2c55);
+      transition: width 0.4s linear;
+    }
+
+    .ov-progress-times {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: #94a3b8;
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .queue-section {
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 8px 14px 10px;
+      background: rgba(0, 0, 0, 0.22);
+    }
+
+    .queue-header {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #94a3b8;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .queue-items {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .q-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+    }
+
+    .q-title {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: #e2e8f0;
+    }
+
+    .q-req {
+      font-size: 11px;
+      color: #94a3b8;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <div id="overlay-anchor" class="overlay-anchor pos-top-left theme-dark">
+    <button id="unlock-btn" class="unlock-btn">
+      Klik untuk Aktifkan Audio (Autoplay Diblokir Browser)
+    </button>
+
+    <div id="player-card" class="player-card hidden">
+      <!-- Permanently mount YT player here so iframe is never reloaded when toggling video -->
+      <div id="video-slot" class="video-slot video-hidden">
+        <div id="yt-player"></div>
+      </div>
+
+      <div class="np-row">
+        <div class="cover-wrap">
+          <img id="cover-img" src="" alt="" />
+          <div id="eq-bars" class="eq-bars">
+            <span></span><span></span><span></span>
+          </div>
+        </div>
+        <div class="track-info">
+          <div class="track-label" id="track-label">NOW PLAYING</div>
+          <div class="track-title" id="track-title">-</div>
+          <div class="track-sub" id="track-sub">-</div>
+        </div>
+      </div>
+
+      <div class="ov-progress-wrap">
+        <div class="ov-progress-track">
+          <div id="ov-progress-fill" class="ov-progress-fill"></div>
+        </div>
+        <div class="ov-progress-times">
+          <span id="ov-time-cur">0:00</span>
+          <span id="ov-time-dur">0:00</span>
+        </div>
+      </div>
+
+      <div id="queue-section" class="queue-section" style="display: none;">
+        <div class="queue-header" id="queue-header">NEXT UP</div>
+        <div id="queue-items" class="queue-items"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/overlay.js"></script>
+</body>
+</html>

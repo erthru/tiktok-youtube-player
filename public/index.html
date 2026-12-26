@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TikTok YouTube Player Overlay</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div class="landing-wrap">
+    <div class="landing-card">
+      <div class="brand-badge">TikTok Live &bull; YouTube Song Request</div>
+      <h1>YouTube Player Overlay</h1>
+      <p>
+        Masukkan username TikTok kamu untuk membuka dashboard &amp; mengatur command
+        (<code>!play</code>, <code>!skip</code>, <code>!cancel</code>). Tidak perlu sedang live untuk mulai setting.
+      </p>
+
+      <form id="enter-form">
+        <label for="username-input">Username TikTok</label>
+        <div class="input-prefix-wrap">
+          <span class="input-prefix">@</span>
+          <input
+            type="text"
+            id="username-input"
+            placeholder="xxtooru"
+            autocomplete="off"
+            required
+          />
+        </div>
+        <div id="form-error" class="hint" style="color: #fca5a5; display: none;"></div>
+        <button type="submit" class="btn btn-primary btn-full" style="margin-top: 16px;">
+          Masuk ke Dashboard &rarr;
+        </button>
+      </form>
+
+      <div id="recent-wrap" style="margin-top: 20px; display: none;">
+        <div class="hint" style="margin-bottom: 8px;">Terakhir dibuka:</div>
+        <div id="recent-list" style="display: flex; flex-wrap: wrap; gap: 8px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const form = document.getElementById('enter-form');
+    const input = document.getElementById('username-input');
+    const errorEl = document.getElementById('form-error');
+    const recentWrap = document.getElementById('recent-wrap');
+    const recentList = document.getElementById('recent-list');
+
+    function cleanUsername(val) {
+      return String(val || '').trim().replace(/^@+/, '').toLowerCase();
+    }
+
+    function loadRecent() {
+      try {
+        const items = JSON.parse(localStorage.getItem('tyt_recent_users') || '[]');
+        if (Array.isArray(items) && items.length > 0) {
+          recentWrap.style.display = 'block';
+          input.value = items[0];
+          recentList.innerHTML = '';
+          items.slice(0, 5).forEach((u) => {
+            const a = document.createElement('a');
+            a.href = `/@${encodeURIComponent(u)}`;
+            a.className = 'btn btn-outline btn-sm';
+            a.textContent = `@${u}`;
+            recentList.appendChild(a);
+          });
+        }
+      } catch {}
+    }
+
+    function saveRecent(username) {
+      try {
+        const items = JSON.parse(localStorage.getItem('tyt_recent_users') || '[]');
+        const next = [username, ...items.filter((x) => x !== username)].slice(0, 5);
+        localStorage.setItem('tyt_recent_users', JSON.stringify(next));
+      } catch {}
+    }
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const username = cleanUsername(input.value);
+      if (!/^[a-z0-9._]{1,32}$/.test(username)) {
+        errorEl.textContent = 'Username tidak valid. Gunakan huruf, angka, titik, atau underscore.';
+        errorEl.style.display = 'block';
+        return;
+      }
+      errorEl.style.display = 'none';
+      saveRecent(username);
+      window.location.href = `/@${encodeURIComponent(username)}`;
+    });
+
+    loadRecent();
+  </script>
+</body>
+</html>

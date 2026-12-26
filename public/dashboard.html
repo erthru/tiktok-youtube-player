@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard — TikTok YouTube Player</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="topbar-title">YT Song Request</div>
+      <span id="user-pill" class="user-pill">@username</span>
+      <a href="/" class="btn btn-outline btn-sm">Ganti Akun</a>
+    </div>
+
+    <div class="topbar-right">
+      <div id="status-badge" class="status-badge">
+        <span class="status-dot"></span>
+        <span id="status-text">Offline</span>
+      </div>
+      <button id="btn-connect" class="btn btn-primary btn-sm">Check Live &amp; Connect</button>
+      <button id="btn-disconnect" class="btn btn-danger btn-sm" style="display: none;">Disconnect</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="error-banner" class="alert-banner">
+      <span id="error-banner-text"></span>
+      <button id="btn-dismiss-error" class="btn btn-outline btn-sm">Tutup</button>
+    </div>
+
+    <div class="grid-main">
+      <!-- LEFT COLUMN -->
+      <div class="stack">
+        <!-- OBS Overlay Link -->
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Link Overlay OBS / TikTok Live Studio</div>
+              <div class="card-subtitle">Pasang sebagai Browser Source (1920&times;1080). Audio YouTube diputar di Overlay ini.</div>
+            </div>
+          </div>
+          <div class="overlay-link-row">
+            <input type="text" id="overlay-url" readonly />
+            <button id="btn-copy-overlay" class="btn btn-cyan btn-sm">Salin Link</button>
+            <a id="btn-open-overlay" href="#" target="_blank" class="btn btn-outline btn-sm">Buka Preview</a>
+          </div>
+          <div id="overlay-status-pill" class="overlay-status-pill offline">
+            Overlay belum terbuka — klik "Buka Preview" atau pasang di OBS agar audio berbunyi
+          </div>
+        </section>
+
+        <!-- Now Playing & Controls -->
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Now Playing</div>
+              <div class="card-subtitle" id="player-state-sub">Menunggu lagu...</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="toggle-enabled" checked />
+              <span>Song Request ON</span>
+            </label>
+          </div>
+
+          <div id="np-box" class="now-playing-box" style="display: none;">
+            <img id="np-thumb" class="np-thumb" src="" alt="thumb" />
+            <div class="np-info">
+              <div id="np-title" class="np-title">-</div>
+              <div id="np-meta" class="np-meta">-</div>
+            </div>
+          </div>
+
+          <div id="np-empty" class="empty-state" style="margin-bottom: 14px;">
+            Belum ada lagu yang diputar. Kirim <code>!play judul lagu</code> di chat TikTok atau tambah manual di bawah.
+          </div>
+
+          <!-- Seeker / Progress Bar -->
+          <div class="seeker-wrap">
+            <span id="seek-cur" class="seeker-time">0:00</span>
+            <input type="range" id="seek-slider" class="seeker-slider" min="0" max="100" value="0" disabled />
+            <span id="seek-dur" class="seeker-time">0:00</span>
+          </div>
+
+          <div class="player-controls">
+            <button id="btn-restart" class="btn btn-outline btn-sm" title="Ulang dari awal">|&laquo;</button>
+            <button id="btn-play" class="btn btn-primary btn-sm">&#9654; Play</button>
+            <button id="btn-pause" class="btn btn-outline btn-sm">&#10074;&#10074; Pause</button>
+            <button id="btn-skip" class="btn btn-outline btn-sm">Skip &raquo;</button>
+            <div class="volume-wrap">
+              <button id="btn-mute" class="btn btn-outline btn-sm" style="padding: 4px 8px;">Vol</button>
+              <input type="range" id="volume-slider" min="0" max="100" value="50" />
+              <span id="volume-val">50%</span>
+            </div>
+          </div>
+
+          <form id="manual-add-form" class="inline-form" style="margin-top: 14px;">
+            <input type="text" id="manual-query" placeholder="Tambah lagu manual (judul atau link YouTube)..." />
+            <button type="submit" class="btn btn-cyan btn-sm">+ Tambah</button>
+          </form>
+        </section>
+
+        <!-- Queue -->
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Antrean Lagu (<span id="queue-count">0</span>)</div>
+              <div class="card-subtitle">Tersimpan otomatis di browser (localStorage) per akun</div>
+            </div>
+            <button id="btn-clear-queue" class="btn btn-danger btn-sm">Kosongkan</button>
+          </div>
+          <div id="queue-list" class="queue-list"></div>
+        </section>
+
+        <!-- Test Command Simulator & Activity Log -->
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Test Command &amp; Log Aktivitas</div>
+              <div class="card-subtitle">Coba command tanpa harus sedang live TikTok</div>
+            </div>
+          </div>
+
+          <form id="test-cmd-form" class="row-3" style="margin-bottom: 12px;">
+            <input type="text" id="test-user" value="penonton1" placeholder="Username" />
+            <select id="test-role">
+              <option value="everyone">Role: Penonton Biasa</option>
+              <option value="follower">Role: Follower</option>
+              <option value="gifter">Role: Gifter</option>
+              <option value="subscriber">Role: Subscriber</option>
+              <option value="moderator">Role: Moderator</option>
+              <option value="host">Role: Host</option>
+            </select>
+            <div class="inline-form">
+              <input type="text" id="test-text" value="!play lofi hip hop" placeholder="!play / !skip / !cancel" />
+              <button type="submit" class="btn btn-cyan btn-sm">Kirim</button>
+            </div>
+          </form>
+
+          <div id="log-list" class="log-list"></div>
+        </section>
+      </div>
+
+      <!-- RIGHT COLUMN: SETTINGS -->
+      <div class="stack">
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Pengaturan Command &amp; Izin (Default IndoFinity)</div>
+              <div class="card-subtitle">Semua perubahan langsung tersimpan &amp; sinkron ke overlay</div>
+            </div>
+            <button id="btn-reset-settings" class="btn btn-outline btn-sm">Reset Default</button>
+          </div>
+
+          <div class="row-4" style="margin-bottom: 14px;">
+            <div>
+              <label for="cmd-play">Play / Request</label>
+              <input type="text" id="cmd-play" value="!play" />
+            </div>
+            <div>
+              <label for="cmd-pause">Pause</label>
+              <input type="text" id="cmd-pause" value="!pause" />
+            </div>
+            <div>
+              <label for="cmd-skip">Skip</label>
+              <input type="text" id="cmd-skip" value="!skip" />
+            </div>
+            <div>
+              <label for="cmd-cancel">Cancel</label>
+              <input type="text" id="cmd-cancel" value="!cancel" />
+            </div>
+          </div>
+
+          <!-- Permissions: !play <judul> -->
+          <div class="perm-group">
+            <div class="perm-group-title">
+              <span>Siapa yang boleh <code>!play &lt;judul&gt;</code> (Request Lagu)</span>
+            </div>
+            <div class="checkbox-grid" data-perm-cmd="play">
+              <label class="chk"><input type="checkbox" data-role="everyone" /> Semua Penonton</label>
+              <label class="chk"><input type="checkbox" data-role="follower" /> Follower</label>
+              <label class="chk"><input type="checkbox" data-role="gifter" /> Gifter</label>
+              <label class="chk"><input type="checkbox" data-role="subscriber" /> Subscriber</label>
+              <label class="chk"><input type="checkbox" data-role="moderator" /> Moderator</label>
+              <label class="chk"><input type="checkbox" data-role="host" /> Host</label>
+            </div>
+          </div>
+
+          <!-- Permissions: !pause & !play (resume) -->
+          <div class="perm-group">
+            <div class="perm-group-title">
+              <span>Siapa yang boleh <code>!pause</code> &amp; <code>!play</code> (Resume)</span>
+            </div>
+            <div class="checkbox-grid" data-perm-cmd="pause">
+              <label class="chk"><input type="checkbox" data-role="everyone" /> Semua Penonton</label>
+              <label class="chk"><input type="checkbox" data-role="follower" /> Follower</label>
+              <label class="chk"><input type="checkbox" data-role="gifter" /> Gifter</label>
+              <label class="chk"><input type="checkbox" data-role="subscriber" /> Subscriber</label>
+              <label class="chk"><input type="checkbox" data-role="moderator" /> Moderator</label>
+              <label class="chk"><input type="checkbox" data-role="host" /> Host</label>
+            </div>
+          </div>
+
+          <!-- Permissions: !skip -->
+          <div class="perm-group">
+            <div class="perm-group-title">
+              <span>Siapa yang boleh <code>!skip</code></span>
+            </div>
+            <div class="checkbox-grid" data-perm-cmd="skip">
+              <label class="chk"><input type="checkbox" data-role="everyone" /> Semua Penonton</label>
+              <label class="chk"><input type="checkbox" data-role="follower" /> Follower</label>
+              <label class="chk"><input type="checkbox" data-role="gifter" /> Gifter</label>
+              <label class="chk"><input type="checkbox" data-role="subscriber" /> Subscriber</label>
+              <label class="chk"><input type="checkbox" data-role="moderator" /> Moderator</label>
+              <label class="chk"><input type="checkbox" data-role="host" /> Host</label>
+            </div>
+          </div>
+
+          <!-- Permissions: !cancel -->
+          <div class="perm-group">
+            <div class="perm-group-title">
+              <span>Siapa yang boleh <code>!cancel</code></span>
+            </div>
+            <div class="checkbox-grid" data-perm-cmd="cancel">
+              <label class="chk"><input type="checkbox" data-role="selfOnly" /> Lagu Sendiri (Semua)</label>
+              <label class="chk"><input type="checkbox" data-role="moderator" /> Moderator (Semua Lagu)</label>
+              <label class="chk"><input type="checkbox" data-role="host" /> Host (Semua Lagu)</label>
+              <label class="chk"><input type="checkbox" data-role="gifter" /> Gifter (Semua Lagu)</label>
+              <label class="chk"><input type="checkbox" data-role="subscriber" /> Subscriber (Semua Lagu)</label>
+            </div>
+          </div>
+
+          <hr style="border: none; border-top: 1px solid var(--border); margin: 14px 0;" />
+
+          <!-- Limits -->
+          <div class="card-title" style="margin-bottom: 10px;">Batasan Antrean &amp; Durasi</div>
+          <div class="row-3">
+            <div>
+              <label for="limit-total">Maks Antrean Total</label>
+              <input type="number" id="limit-total" min="1" max="100" value="20" />
+            </div>
+            <div>
+              <label for="limit-user">Maks per User</label>
+              <input type="number" id="limit-user" min="1" max="20" value="3" />
+            </div>
+            <div>
+              <label for="limit-duration">Maks Durasi (menit)</label>
+              <input type="number" id="limit-duration" min="1" max="60" value="10" />
+            </div>
+          </div>
+        </section>
+
+        <!-- Overlay Appearance -->
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Tampilan Overlay OBS</div>
+              <div class="card-subtitle">Berubah real-time di OBS tanpa refresh</div>
+            </div>
+          </div>
+
+          <div class="row-2" style="margin-bottom: 12px;">
+            <div>
+              <label for="ov-position">Posisi</label>
+              <select id="ov-position">
+                <option value="top-left">Kiri Atas (Atas ke Bawah)</option>
+                <option value="top-right">Kanan Atas (Atas ke Bawah)</option>
+                <option value="bottom-left">Kiri Bawah</option>
+                <option value="bottom-right">Kanan Bawah</option>
+              </select>
+            </div>
+            <div>
+              <label for="ov-theme">Tema</label>
+              <select id="ov-theme">
+                <option value="dark">Dark Sleek</option>
+                <option value="glass">Glassmorphism</option>
+                <option value="neon">TikTok Neon</option>
+                <option value="minimal">Minimal Compact</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row-2" style="margin-bottom: 12px;">
+            <div>
+              <label for="ov-max-queue">Antrean Ditampilkan</label>
+              <input type="number" id="ov-max-queue" min="0" max="10" value="3" />
+            </div>
+            <div style="display: flex; flex-direction: column; justify-content: center; gap: 8px; padding-top: 18px;">
+              <label class="chk"><input type="checkbox" id="ov-show-video" /> Tampilkan Video YouTube</label>
+              <label class="chk"><input type="checkbox" id="ov-show-queue" checked /> Tampilkan Daftar Antrean</label>
+              <label class="chk"><input type="checkbox" id="ov-show-requester" checked /> Tampilkan Nama Requester</label>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/dashboard.js"></script>
+</body>
+</html>
