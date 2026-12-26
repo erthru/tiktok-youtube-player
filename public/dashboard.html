@@ -38,7 +38,7 @@
           <div class="card-header">
             <div>
               <div class="card-title">Link Overlay OBS / TikTok Live Studio</div>
-              <div class="card-subtitle">Pasang sebagai Browser Source (1920&times;1080). Audio YouTube diputar di Overlay ini.</div>
+              <div class="card-subtitle">Overlay hanya visual (tanpa audio). Audio diputar di browser Dashboard ini — tangkap dengan <strong>Application Audio Capture</strong> di OBS agar volume kamu &amp; viewer bisa dibedakan.</div>
             </div>
           </div>
           <div class="overlay-link-row">
@@ -47,7 +47,7 @@
             <a id="btn-open-overlay" href="#" target="_blank" class="btn btn-outline btn-sm">Buka Preview</a>
           </div>
           <div id="overlay-status-pill" class="overlay-status-pill offline">
-            Overlay belum terbuka — klik "Buka Preview" atau pasang di OBS agar audio berbunyi
+            Overlay OBS belum terhubung (opsional — audio tetap jalan di sini)
           </div>
         </section>
 
@@ -55,13 +55,25 @@
         <section class="card">
           <div class="card-header">
             <div>
-              <div class="card-title">Now Playing</div>
+              <div class="card-title">YouTube Audio Player</div>
               <div class="card-subtitle" id="player-state-sub">Menunggu lagu...</div>
             </div>
-            <label class="toggle-switch">
-              <input type="checkbox" id="toggle-enabled" checked />
-              <span>Song Request ON</span>
-            </label>
+            <div style="display: flex; align-items: center; gap: 14px;">
+              <label class="chk"><input type="checkbox" id="toggle-dash-video" /> Preview Video</label>
+              <label class="toggle-switch">
+                <input type="checkbox" id="toggle-enabled" checked />
+                <span>Song Request ON</span>
+              </label>
+            </div>
+          </div>
+
+          <button id="audio-unlock-banner" class="audio-unlock-banner">
+            Klik di sini untuk aktifkan audio (Autoplay diblokir browser)
+          </button>
+
+          <!-- YouTube IFrame Player mounted permanently in Dashboard -->
+          <div id="dash-video-wrap" class="dash-video-wrap dash-video-hidden">
+            <div id="dash-yt-player"></div>
           </div>
 
           <div id="np-box" class="now-playing-box" style="display: none;">
@@ -287,7 +299,6 @@
               <input type="number" id="ov-max-queue" min="0" max="10" value="3" />
             </div>
             <div style="display: flex; flex-direction: column; justify-content: center; gap: 8px; padding-top: 18px;">
-              <label class="chk"><input type="checkbox" id="ov-show-video" /> Tampilkan Video YouTube</label>
               <label class="chk"><input type="checkbox" id="ov-show-queue" checked /> Tampilkan Daftar Antrean</label>
               <label class="chk"><input type="checkbox" id="ov-show-requester" checked /> Tampilkan Nama Requester</label>
             </div>

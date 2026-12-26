@@ -33,6 +33,10 @@
   const overlayStatusPill = document.getElementById('overlay-status-pill');
 
   const toggleEnabled = document.getElementById('toggle-enabled');
+  const toggleDashVideo = document.getElementById('toggle-dash-video');
+  const dashVideoWrap = document.getElementById('dash-video-wrap');
+  const audioUnlockBanner = document.getElementById('audio-unlock-banner');
+
   const playerStateSub = document.getElementById('player-state-sub');
   const npBox = document.getElementById('np-box');
   const npEmpty = document.getElementById('np-empty');
@@ -76,7 +80,6 @@
   const ovPosition = document.getElementById('ov-position');
   const ovTheme = document.getElementById('ov-theme');
   const ovMaxQueue = document.getElementById('ov-max-queue');
-  const ovShowVideo = document.getElementById('ov-show-video');
   const ovShowQueue = document.getElementById('ov-show-queue');
   const ovShowRequester = document.getElementById('ov-show-requester');
   const btnResetSettings = document.getElementById('btn-reset-settings');
@@ -90,7 +93,179 @@
   let currentState = null;
   let isApplyingSettingsToDom = false;
   let isDraggingSeeker = false;
+  let isAdjustingVolume = false;
+  let volumeSyncTimer = null;
   let lastNonZeroVolume = 50;
+
+  // Local YouTube Player state (audio plays directly in Dashboard browser!)
+  let ytPlayer = null;
+  let ytReady = false;
+  let currentVideoId = null;
+  let autoplayCheckTimer = null;
+
+  // Load YouTube IFrame API
+  const ytScript = document.createElement('script');
+  ytScript.src = 'https://www.youtube.com/iframe_api';
+  document.head.appendChild(ytScript);
+
+  window.onYouTubeIframeAPIReady = function () {
+    ytPlayer = new YT.Player('dash-yt-player', {
+      width: '100%',
+      height: '100%',
+      videoId: '',
+      playerVars: {
+        autoplay: 1,
+        controls: 1,
+        rel: 0,
+        modestbranding: 1,
+        playsinline: 1,
+        enablejsapi: 1,
+        origin: window.location.origin,
+      },
+      events: {
+        onReady: () => {
+          ytReady = true;
+          applyLocalVolume(Number(volumeSlider.value));
+          if (currentState) {
+            syncLocalYouTubePlayer(currentState);
+          }
+        },
+        onStateChange: (event) => {
+          if (event.data === YT.PlayerState.PLAYING) {
+            audioUnlockBanner.classList.remove('show');
+            clearTimeout(autoplayCheckTimer);
+            applyLocalVolume(Number(volumeSlider.value));
+          }
+          if (event.data === YT.PlayerState.ENDED && currentVideoId) {
+            socket.emit('song-ended', { videoId: currentVideoId });
+          }
+        },
+        onError: () => {
+          if (currentVideoId) {
+            const brokenId = currentVideoId;
+            setTimeout(() => {
+              socket.emit('song-ended', { videoId: brokenId });
+            }, 800);
+          }
+        },
+      },
+    });
+  };
+
+  function applyLocalVolume(vol) {
+    const v = Math.max(0, Math.min(100, Math.round(Number(vol) || 0)));
+    volumeVal.textContent = `${v}%`;
+    btnMute.textContent = v === 0 ? 'Muted' : 'Vol';
+    if (v > 0) lastNonZeroVolume = v;
+
+    if (!ytReady || !ytPlayer) return;
+    try {
+      if (v === 0) {
+        ytPlayer.mute();
+        ytPlayer.setVolume(0);
+      } else {
+        ytPlayer.unMute();
+        ytPlayer.setVolume(v);
+      }
+    } catch {}
+  }
+
+  function scheduleAutoplayCheck() {
+    clearTimeout(autoplayCheckTimer);
+    autoplayCheckTimer = setTimeout(() => {
+      if (!ytReady || !ytPlayer || !currentState?.isPlaying || !currentVideoId) return;
+      try {
+        const ps = ytPlayer.getPlayerState();
+        if (ps === -1 || ps === 5 || ps === 2) {
+          audioUnlockBanner.classList.add('show');
+        }
+      } catch {}
+    }, 1400);
+  }
+
+  audioUnlockBanner.addEventListener('click', () => {
+    audioUnlockBanner.classList.remove('show');
+    if (ytReady && ytPlayer && currentVideoId) {
+      applyLocalVolume(Number(volumeSlider.value));
+      try {
+        ytPlayer.playVideo();
+      } catch {}
+    }
+  });
+
+  toggleDashVideo.addEventListener('change', () => {
+    if (toggleDashVideo.checked) {
+      dashVideoWrap.classList.remove('dash-video-hidden');
+      dashVideoWrap.classList.add('dash-video-visible');
+    } else {
+      dashVideoWrap.classList.remove('dash-video-visible');
+      dashVideoWrap.classList.add('dash-video-hidden');
+    }
+  });
+
+  function syncLocalYouTubePlayer(state) {
+    if (!ytReady || !ytPlayer) return;
+
+    if (!state.nowPlaying) {
+      if (currentVideoId) {
+        currentVideoId = null;
+        audioUnlockBanner.classList.remove('show');
+        clearTimeout(autoplayCheckTimer);
+        updateSeekerUI(0, 0, false);
+        try {
+          ytPlayer.stopVideo();
+        } catch {}
+      }
+      return;
+    }
+
+    const nextId = state.nowPlaying.videoId;
+    if (nextId !== currentVideoId) {
+      currentVideoId = nextId;
+      const startAt = Number(state.playbackTime) || 0;
+      updateSeekerUI(startAt, state.nowPlaying.durationSeconds || 0, true);
+      applyLocalVolume(Number(volumeSlider.value));
+      try {
+        if (state.isPlaying) {
+          ytPlayer.loadVideoById({ videoId: nextId, startSeconds: startAt });
+          ytPlayer.playVideo();
+          scheduleAutoplayCheck();
+        } else {
+          ytPlayer.cueVideoById({ videoId: nextId, startSeconds: startAt });
+        }
+      } catch {}
+    } else {
+      try {
+        const ps = ytPlayer.getPlayerState();
+        if (state.isPlaying && ps !== YT.PlayerState.PLAYING && ps !== YT.PlayerState.BUFFERING) {
+          ytPlayer.playVideo();
+          scheduleAutoplayCheck();
+        } else if (!state.isPlaying && ps === YT.PlayerState.PLAYING) {
+          ytPlayer.pauseVideo();
+        }
+      } catch {}
+    }
+  }
+
+  // Broadcast live progress from Dashboard YT Player -> Server -> OBS Overlay
+  setInterval(() => {
+    if (!ytReady || !ytPlayer || !currentVideoId || !currentState?.nowPlaying) return;
+    try {
+      const ps = ytPlayer.getPlayerState();
+      const cur = ytPlayer.getCurrentTime() || 0;
+      const dur = ytPlayer.getDuration() || currentState.nowPlaying.durationSeconds || 0;
+      updateSeekerUI(cur, dur, true);
+
+      if (ps === YT.PlayerState.PLAYING || ps === YT.PlayerState.PAUSED) {
+        socket.emit('player-progress', {
+          currentTime: cur,
+          duration: dur,
+          isPlaying: ps === YT.PlayerState.PLAYING,
+          videoId: currentVideoId,
+        });
+      }
+    } catch {}
+  }, 500);
 
   function formatDurationSec(sec) {
     const s = Math.max(0, Math.floor(Number(sec) || 0));
@@ -216,10 +391,10 @@
     // Overlay connection status
     if ((state.overlayCount || 0) > 0) {
       overlayStatusPill.className = 'overlay-status-pill online';
-      overlayStatusPill.textContent = `Overlay OBS Terhubung (${state.overlayCount}) — Audio siap diputar`;
+      overlayStatusPill.textContent = `Overlay Visual OBS Terhubung (${state.overlayCount})`;
     } else {
       overlayStatusPill.className = 'overlay-status-pill offline';
-      overlayStatusPill.textContent = 'Overlay belum terbuka — klik "Buka Preview" atau pasang di OBS agar audio berbunyi';
+      overlayStatusPill.textContent = 'Overlay visual belum terbuka di OBS (audio tetap diputar di browser ini)';
     }
 
     // Now playing
@@ -229,8 +404,12 @@
       npThumb.src = state.nowPlaying.thumbnail;
       npTitle.textContent = state.nowPlaying.title;
       npMeta.textContent = `${state.nowPlaying.author} • ${state.nowPlaying.durationText || '-'} • Request @${state.nowPlaying.requester}`;
-      playerStateSub.textContent = state.isPlaying ? 'Sedang diputar di Overlay OBS' : 'Dijeda (Paused)';
-      updateSeekerUI(state.playbackTime || 0, state.playbackDuration || state.nowPlaying.durationSeconds || 0, true);
+      playerStateSub.textContent = state.isPlaying
+        ? 'Sedang diputar di browser ini (tangkap audio di OBS via Application Audio Capture)'
+        : 'Dijeda (Paused)';
+      if (!ytReady) {
+        updateSeekerUI(state.playbackTime || 0, state.playbackDuration || state.nowPlaying.durationSeconds || 0, true);
+      }
     } else {
       npBox.style.display = 'none';
       npEmpty.style.display = 'block';
@@ -264,6 +443,9 @@
 
     // Settings to DOM
     applySettingsToDom(state.settings);
+
+    // Sync local YouTube player
+    syncLocalYouTubePlayer(state);
   }
 
   function renderLogs(logs) {
@@ -287,8 +469,13 @@
     isApplyingSettingsToDom = true;
 
     toggleEnabled.checked = Boolean(s.enabled);
-    volumeSlider.value = s.player?.volume ?? 50;
-    volumeVal.textContent = `${volumeSlider.value}%`;
+
+    // Never fight the user while they are dragging/adjusting volume!
+    if (!isAdjustingVolume && document.activeElement !== volumeSlider) {
+      const vol = s.player?.volume ?? 50;
+      volumeSlider.value = vol;
+      applyLocalVolume(vol);
+    }
 
     if (document.activeElement !== cmdPlay) cmdPlay.value = s.commands?.play || '!play';
     if (document.activeElement !== cmdPause) cmdPause.value = s.commands?.pause || '!pause';
@@ -313,7 +500,6 @@
     ovPosition.value = s.overlay?.position || 'top-left';
     ovTheme.value = s.overlay?.theme || 'dark';
     if (document.activeElement !== ovMaxQueue) ovMaxQueue.value = s.overlay?.maxQueueVisible ?? 3;
-    ovShowVideo.checked = Boolean(s.overlay?.showVideo);
     ovShowQueue.checked = Boolean(s.overlay?.showQueue);
     ovShowRequester.checked = Boolean(s.overlay?.showRequester);
 
@@ -344,13 +530,12 @@
         maxDurationSeconds: (parseInt(limitDuration.value, 10) || 10) * 60,
       },
       player: {
-        volume: parseInt(volumeSlider.value, 10) || 50,
+        volume: parseInt(volumeSlider.value, 10) || 0,
       },
       overlay: {
         position: ovPosition.value,
         theme: ovTheme.value,
         maxQueueVisible: parseInt(ovMaxQueue.value, 10) || 0,
-        showVideo: ovShowVideo.checked,
         showQueue: ovShowQueue.checked,
         showRequester: ovShowRequester.checked,
       },
@@ -386,10 +571,20 @@
     renderLogs(currentState.logs);
   });
 
-  socket.on('player-progress', (payload) => {
-    if (!currentState?.nowPlaying) return;
-    if (payload.videoId && payload.videoId !== currentState.nowPlaying.videoId) return;
-    updateSeekerUI(payload.currentTime, payload.duration, true);
+  // Handle commands triggered by TikTok chat (!pause, !play) or another dashboard tab
+  socket.on('player-command', ({ action, value } = {}) => {
+    if (!ytReady || !ytPlayer) return;
+    try {
+      if (action === 'play') {
+        ytPlayer.playVideo();
+        scheduleAutoplayCheck();
+      } else if (action === 'pause') {
+        ytPlayer.pauseVideo();
+      } else if (action === 'seek') {
+        const sec = Math.max(0, Number(value) || 0);
+        ytPlayer.seekTo(sec, true);
+      }
+    } catch {}
   });
 
   // Connect / Disconnect TikTok
@@ -408,12 +603,34 @@
     socket.emit('tiktok-disconnect');
   });
 
-  // Player controls
-  btnRestart.addEventListener('click', () => socket.emit('player-control', { action: 'seek', value: 0 }));
-  btnPlay.addEventListener('click', () => socket.emit('player-control', { action: 'play' }));
-  btnPause.addEventListener('click', () => socket.emit('player-control', { action: 'pause' }));
-  btnSkip.addEventListener('click', () => socket.emit('player-control', { action: 'skip' }));
+  // Instant local Player controls + sync to server/overlay
+  btnRestart.addEventListener('click', () => {
+    if (ytReady && ytPlayer && currentVideoId) {
+      try { ytPlayer.seekTo(0, true); } catch {}
+    }
+    socket.emit('player-control', { action: 'seek', value: 0 });
+  });
 
+  btnPlay.addEventListener('click', () => {
+    if (ytReady && ytPlayer && currentVideoId) {
+      applyLocalVolume(Number(volumeSlider.value));
+      try { ytPlayer.playVideo(); } catch {}
+    }
+    socket.emit('player-control', { action: 'play' });
+  });
+
+  btnPause.addEventListener('click', () => {
+    if (ytReady && ytPlayer) {
+      try { ytPlayer.pauseVideo(); } catch {}
+    }
+    socket.emit('player-control', { action: 'pause' });
+  });
+
+  btnSkip.addEventListener('click', () => {
+    socket.emit('player-control', { action: 'skip' });
+  });
+
+  // Responsive Seeker
   seekSlider.addEventListener('pointerdown', () => {
     isDraggingSeeker = true;
   });
@@ -423,24 +640,44 @@
   });
   seekSlider.addEventListener('change', () => {
     isDraggingSeeker = false;
-    socket.emit('player-control', { action: 'seek', value: Number(seekSlider.value) });
+    const sec = Number(seekSlider.value) || 0;
+    if (ytReady && ytPlayer && currentVideoId) {
+      try { ytPlayer.seekTo(sec, true); } catch {}
+    }
+    socket.emit('player-control', { action: 'seek', value: sec });
   });
 
+  // Responsive Volume (instant local YT control, debounced server save)
+  function syncVolumeToServer(v) {
+    clearTimeout(volumeSyncTimer);
+    volumeSyncTimer = setTimeout(() => {
+      isAdjustingVolume = false;
+      socket.emit('player-control', { action: 'volume', value: v });
+    }, 200);
+  }
+
+  volumeSlider.addEventListener('pointerdown', () => {
+    isAdjustingVolume = true;
+  });
   volumeSlider.addEventListener('input', () => {
+    isAdjustingVolume = true;
     const v = Number(volumeSlider.value);
-    if (v > 0) lastNonZeroVolume = v;
-    volumeVal.textContent = `${v}%`;
-    btnMute.textContent = v === 0 ? 'Muted' : 'Vol';
-    socket.emit('player-control', { action: 'volume', value: v });
+    applyLocalVolume(v);
+    syncVolumeToServer(v);
+  });
+  volumeSlider.addEventListener('change', () => {
+    const v = Number(volumeSlider.value);
+    applyLocalVolume(v);
+    syncVolumeToServer(v);
   });
 
   btnMute.addEventListener('click', () => {
+    isAdjustingVolume = true;
     const cur = Number(volumeSlider.value);
     const next = cur > 0 ? 0 : (lastNonZeroVolume || 50);
     volumeSlider.value = next;
-    volumeVal.textContent = `${next}%`;
-    btnMute.textContent = next === 0 ? 'Muted' : 'Vol';
-    socket.emit('player-control', { action: 'volume', value: next });
+    applyLocalVolume(next);
+    syncVolumeToServer(next);
   });
 
   // Queue controls
@@ -497,7 +734,6 @@
     ovPosition,
     ovTheme,
     ovMaxQueue,
-    ovShowVideo,
     ovShowQueue,
     ovShowRequester,
   ].forEach((el) => {
@@ -526,7 +762,6 @@
       overlay: {
         position: 'top-left',
         theme: 'dark',
-        showVideo: false,
         showQueue: true,
         showRequester: true,
         maxQueueVisible: 3,

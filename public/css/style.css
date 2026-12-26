@@ -472,6 +472,60 @@ select:focus {
   }
 }
 
+/* Dashboard YouTube Player Container (never reparent iframe) */
+.dash-video-wrap {
+  width: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #000;
+  margin-bottom: 12px;
+}
+
+.dash-video-wrap.dash-video-hidden {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  width: 200px;
+  height: 112px;
+  opacity: 0.001;
+  pointer-events: none;
+  z-index: -1;
+  margin: 0;
+}
+
+.dash-video-wrap.dash-video-visible {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  opacity: 1;
+  pointer-events: auto;
+  z-index: 1;
+}
+
+.dash-video-wrap iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.audio-unlock-banner {
+  display: none;
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(254, 44, 85, 0.55);
+  background: rgba(254, 44, 85, 0.16);
+  color: #fecdd3;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+}
+
+.audio-unlock-banner.show {
+  display: block;
+}
+
 /* Overlay Link */
 .overlay-link-row {
   display: flex;
