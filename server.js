@@ -1,3 +1,9 @@
+// Polyfill global File for Node 18 compatibility (needed by undici)
+if (typeof globalThis.File === 'undefined') {
+  const { File } = require('node:buffer');
+  if (File) globalThis.File = File;
+}
+
 const path = require('path');
 const http = require('http');
 const express = require('express');
